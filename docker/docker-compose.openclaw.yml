@@ -56,6 +56,7 @@ services:
       - "3103:3001"
     volumes:
       - ../public/assets:/app/public/assets
+      - deskrpg-data:/app/data
     environment:
       DATABASE_URL: postgresql://deskrpg:${POSTGRES_PASSWORD:-deskrpg_dev_pw}@deskrpg-db:5432/deskrpg
       JWT_SECRET: ${JWT_SECRET}
@@ -68,5 +69,6 @@ services:
 
 volumes:
   deskrpg-pgdata:
+  deskrpg-data:
   openclaw-data:
   openclaw-workspace:
