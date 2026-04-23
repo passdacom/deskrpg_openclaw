@@ -54,7 +54,11 @@ export async function POST(
       console.info("[gateway]   errorCode:", (payload as { errorCode?: string }).errorCode);
       console.info("[gateway]   details:", JSON.stringify((payload as { details?: unknown }).details ?? null));
     } else {
-      console.error("Gateway test failed:", err);
+      // Log only the sanitized message. The raw Error object from the
+      // OpenClaw SDK can carry the request's Authorization header, which
+      // would leak the gateway token into stdout / centralized logs.
+      const message = err instanceof Error ? err.message.slice(0, 200) : "unknown";
+      console.error("Gateway test failed:", message);
     }
 
     return NextResponse.json(
