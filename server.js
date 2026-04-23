@@ -19,6 +19,15 @@ const {
 
 const dir = __dirname;
 process.env.NODE_ENV = "production";
+// Fail-fast on missing JWT_SECRET in production. Without this, jwt.ts would
+// silently fall back to DEV_JWT_SECRET at first-request time (dev-only gate)
+// and any env-misconfigured deploy would be left wide open to token forgery.
+if (!process.env.JWT_SECRET || process.env.JWT_SECRET.length < 32) {
+  console.error(
+    "FATAL: JWT_SECRET is not set (or shorter than 32 chars). Refusing to start.",
+  );
+  process.exit(1);
+}
 // Standalone server runs on HTTP localhost — default to insecure cookies
 // so browsers accept Set-Cookie. Override with COOKIE_SECURE=true for HTTPS.
 if (!process.env.COOKIE_SECURE) process.env.COOKIE_SECURE = "false";
