@@ -701,6 +701,13 @@ ${transcript}
       const npcConfig = await getNpcConfig(npcId);
       if (!npcConfig) { socket.emit("npc:response", { npcId, chunk: "[NPC not found]", done: true }); return; }
       const player = players.get(socket.id);
+      // Cross-channel NPC access guard: the NPC must belong to the player's
+      // current channel. Without this, any logged-in user could chat with an
+      // NPC in a private channel and leak its conversation history.
+      if (!player || npcConfig._channelId !== player.mapId) {
+        socket.emit("npc:response", { npcId, chunk: "[NPC not in channel]", done: true });
+        return;
+      }
       const historyKey = player ? `${player.mapId}:${npcId}` : npcId;
       const npcHistory = npcChatHistory.get(historyKey) || [];
       npcHistory.push({ role: "player", content: trimmed, timestamp: Date.now() });
@@ -734,9 +741,17 @@ ${transcript}
 
     socket.on("task:list", async ({ channelId, npcId }) => {
       try {
+        const player = players.get(socket.id);
+        // Trust only the server-held mapId from the join flow. A client that
+        // supplies a foreign channelId would otherwise enumerate tasks across
+        // every channel it can guess. When channelId is absent, fall back to
+        // the player's current channel instead of erroring out.
+        if (!player) return;
+        if (channelId && channelId !== player.mapId) return;
+        const effectiveChannelId = player.mapId;
         const tasks = npcId
           ? await taskManager.getTasksByNpc(npcId)
-          : await taskManager.getTasksByChannel(channelId);
+          : await taskManager.getTasksByChannel(effectiveChannelId);
         socket.emit("task:list-response", { tasks, npcId: npcId || null });
       } catch (err) {
         console.error("[TaskManager] Error fetching tasks:", err);
@@ -749,14 +764,15 @@ ${transcript}
         const player = players.get(socket.id);
         if (!player) return;
 
-        if (!channelId || typeof channelId !== "string") return;
+        // Only accept creates targeting the player's current channel.
+        if (channelId && channelId !== player.mapId) return;
         if (typeof title !== "string") return;
 
         const trimmedTitle = title.trim().slice(0, 200);
         if (!trimmedTitle) return;
         const trimmedSummary = typeof summary === "string" ? summary.trim() : null;
 
-        let task = await taskManager.createBacklogTask(channelId, player.characterId, trimmedTitle, trimmedSummary);
+        let task = await taskManager.createBacklogTask(player.mapId, player.characterId, trimmedTitle, trimmedSummary);
         if (npcId) {
           task = await taskManager.moveTask(task.id, player.mapId, "pending", npcId);
         }
@@ -1009,29 +1025,38 @@ ${transcript}
     });
 
     // --- NPC Movement ---
-    socket.on("npc:call", ({ channelId, npcId }) => {
-      if (!channelId || !npcId) return;
+    // All four handlers broadcast only to the player's current channel. Using
+    // the client-supplied channelId would let any user push NPC events into
+    // channels they don't belong to (cross-channel NPC hijack).
+    socket.on("npc:call", ({ npcId }) => {
+      if (!npcId) return;
       const player = players.get(socket.id);
       if (!player) return;
-      io.to(channelId).emit("npc:come-to-player", {
+      io.to(player.mapId).emit("npc:come-to-player", {
         npcId,
         targetPlayerId: socket.id,
       });
     });
 
-    socket.on("npc:return-home", ({ channelId, npcId }) => {
-      if (!channelId || !npcId) return;
-      io.to(channelId).emit("npc:returning", { npcId });
+    socket.on("npc:return-home", ({ npcId }) => {
+      if (!npcId) return;
+      const player = players.get(socket.id);
+      if (!player) return;
+      io.to(player.mapId).emit("npc:returning", { npcId });
     });
 
-    socket.on("npc:position-update", ({ channelId, npcId, x, y, direction }) => {
-      if (!channelId || !npcId) return;
-      socket.to(channelId).emit("npc:position-sync", { npcId, x, y, direction });
+    socket.on("npc:position-update", ({ npcId, x, y, direction }) => {
+      if (!npcId) return;
+      const player = players.get(socket.id);
+      if (!player) return;
+      socket.to(player.mapId).emit("npc:position-sync", { npcId, x, y, direction });
     });
 
-    socket.on("npc:arrived", ({ channelId, npcId }) => {
-      if (!channelId || !npcId) return;
-      socket.to(channelId).emit("npc:stop-moving", { npcId });
+    socket.on("npc:arrived", ({ npcId }) => {
+      if (!npcId) return;
+      const player = players.get(socket.id);
+      if (!player) return;
+      socket.to(player.mapId).emit("npc:stop-moving", { npcId });
     });
 
     // Channel chat (user-to-user)

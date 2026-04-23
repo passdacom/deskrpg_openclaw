@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { characters, db, npcs, tasks } from "@/db";
 import { eq, desc } from "drizzle-orm";
+import { isChannelMember } from "@/lib/rbac/assert-channel-member";
 
 export async function GET(req: NextRequest) {
   const userId = req.headers.get("x-user-id");
@@ -13,6 +14,10 @@ export async function GET(req: NextRequest) {
 
   if (!channelId) {
     return NextResponse.json({ errorCode: "channel_id_required", error: "channelId required" }, { status: 400 });
+  }
+
+  if (!(await isChannelMember(userId, channelId))) {
+    return NextResponse.json({ errorCode: "forbidden", error: "forbidden" }, { status: 403 });
   }
 
   try {
@@ -73,6 +78,10 @@ export async function POST(req: NextRequest) {
 
   if (!channelId || !title) {
     return NextResponse.json({ errorCode: "missing_required_field", error: "channelId and title are required" }, { status: 400 });
+  }
+
+  if (!(await isChannelMember(userId, channelId))) {
+    return NextResponse.json({ errorCode: "forbidden", error: "forbidden" }, { status: 403 });
   }
 
   const trimmedTitle = title.trim();
