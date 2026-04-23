@@ -404,9 +404,17 @@ export function registerMeetingDiscussionHandlers({
     io.to(getMeetingRoomId(channelId)).emit("meeting:message", userMessage);
   });
 
-  socket.on("meeting:stop", (payload: unknown) => {
+  socket.on("meeting:stop", async (payload: unknown) => {
     const { channelId } = (payload ?? {}) as { channelId?: string };
     if (!channelId) return;
+
+    // Parity with the other meeting control handlers: require the same
+    // permission gate so that a regular participant cannot terminate a
+    // meeting they did not start.
+    if (!(await canControlMeeting(channelId, user.userId))) {
+      socket.emit("meeting:error", { error: "Permission denied" });
+      return;
+    }
 
     const broker = activeBrokers.get(channelId);
     if (!broker) return;
