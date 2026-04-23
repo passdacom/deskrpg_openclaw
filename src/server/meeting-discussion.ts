@@ -355,9 +355,10 @@ export function registerMeetingDiscussionHandlers({
     discussionInitiators.set(channelId, user.userId);
 
     brokerInstance.run().catch((error) => {
+      // onMeetingEnd already fires via the broker's finally-block and persists
+      // whatever transcript we have. We only need to log here and make sure
+      // the error surfaces to the room.
       console.error("[meeting] Broker error:", error);
-      activeBrokers.delete(channelId);
-      discussionInitiators.delete(channelId);
       io.to(getMeetingRoomId(channelId)).emit("meeting:error", {
         error: "Meeting ended due to error",
       });

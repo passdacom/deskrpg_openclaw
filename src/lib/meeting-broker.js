@@ -76,7 +76,9 @@ class MeetingBroker {
   async run() {
     this.running = true;
     this._startTime = Date.now();
+    let runError = null;
 
+    try {
     while (this.running && !this.isFinished()) {
       // 1. Drain command queue
       const { directNpcId } = this._drainCommands();
@@ -170,15 +172,27 @@ class MeetingBroker {
         await this._waitForInput();
       }
     }
-
-    this.running = false;
-    if (this.autoResumeTimer) {
-      clearTimeout(this.autoResumeTimer);
-      this.autoResumeTimer = null;
+    } catch (err) {
+      // Capture and rethrow after the finally block runs so callers still see
+      // the failure, but persistence of the partial transcript always happens.
+      runError = err;
+    } finally {
+      this.running = false;
+      if (this.autoResumeTimer) {
+        clearTimeout(this.autoResumeTimer);
+        this.autoResumeTimer = null;
+      }
+      const transcript = generateTranscript(this.config.topic, this.turns, this.config.participants);
+      const durationSeconds = Math.floor((Date.now() - this._startTime) / 1000);
+      if (this.callbacks.onMeetingEnd) {
+        try {
+          await this.callbacks.onMeetingEnd(transcript, durationSeconds, { error: runError });
+        } catch (endErr) {
+          console.error("[meeting] onMeetingEnd callback failed:", endErr);
+        }
+      }
     }
-    const transcript = generateTranscript(this.config.topic, this.turns, this.config.participants);
-    const durationSeconds = Math.floor((Date.now() - this._startTime) / 1000);
-    if (this.callbacks.onMeetingEnd) this.callbacks.onMeetingEnd(transcript, durationSeconds);
+    if (runError) throw runError;
   }
 
   /**

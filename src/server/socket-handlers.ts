@@ -754,27 +754,37 @@ async function persistMeetingMinutes(input: {
   keyTopics: string[];
   conclusions: string | null;
 }) {
-  try {
-    const inserted = await db
-      .insert(meetingMinutes)
-      .values({
-        channelId: input.channelId,
-        topic: input.topic,
-        transcript: input.transcript,
-        participants: jsonForDb(input.participants),
-        totalTurns: input.totalTurns,
-        durationSeconds: input.durationSeconds ?? null,
-        initiatorId: input.initiatorId,
-        keyTopics: jsonForDb(input.keyTopics),
-        conclusions: input.conclusions,
-      })
-      .returning({ id: meetingMinutes.id });
-
-    return inserted[0]?.id ?? null;
-  } catch (err) {
-    console.error("[meeting] Failed to save minutes:", err);
-    return null;
+  // A one-shot insert of a 30-minute meeting's transcript can't go unrecovered
+  // if the DB has a momentary connection blip. Retry a few times with
+  // exponential backoff before giving up.
+  const maxAttempts = 3;
+  let lastErr: unknown = null;
+  for (let attempt = 1; attempt <= maxAttempts; attempt++) {
+    try {
+      const inserted = await db
+        .insert(meetingMinutes)
+        .values({
+          channelId: input.channelId,
+          topic: input.topic,
+          transcript: input.transcript,
+          participants: jsonForDb(input.participants),
+          totalTurns: input.totalTurns,
+          durationSeconds: input.durationSeconds ?? null,
+          initiatorId: input.initiatorId,
+          keyTopics: jsonForDb(input.keyTopics),
+          conclusions: input.conclusions,
+        })
+        .returning({ id: meetingMinutes.id });
+      return inserted[0]?.id ?? null;
+    } catch (err) {
+      lastErr = err;
+      if (attempt < maxAttempts) {
+        await new Promise((resolve) => setTimeout(resolve, 500 * attempt));
+      }
+    }
   }
+  console.error("[meeting] Failed to save minutes after retries:", lastErr);
+  return null;
 }
 
 // ---------------------------------------------------------------------------
