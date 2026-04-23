@@ -106,9 +106,24 @@ async function main() {
   // Simpler: create Socket.io on a separate internal port, proxy via Caddy path
   const SOCKET_PORT = currentPort + 1; // 3001
   const socketHttpServer = http.createServer();
+  // Origin whitelist for Socket.io CORS. Because handshakes carry cookies,
+  // a wildcard would allow cross-site socket hijacking. Pull the allowlist
+  // from PUBLIC_APP_URL (comma-separated) and fall back to local dev hosts.
+  const allowedOrigins = (process.env.PUBLIC_APP_URL || "")
+    .split(",")
+    .map((s) => s.trim())
+    .filter(Boolean);
+  if (allowedOrigins.length === 0) {
+    allowedOrigins.push(
+      "http://localhost:3000",
+      "http://127.0.0.1:3000",
+      "http://localhost:3102",
+      "http://127.0.0.1:3102",
+    );
+  }
   const io = new Server(socketHttpServer, {
     path: "/socket.io",
-    cors: { origin: "*" },
+    cors: { origin: allowedOrigins, credentials: true },
     maxHttpBufferSize: 20e6, // 20 MB — supports 3 × 5 MB file attachments
   });
 
