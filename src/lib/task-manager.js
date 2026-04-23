@@ -248,13 +248,14 @@ class TaskManager {
 
   async markTaskNudged(taskId, channelId) {
     const { db, schema } = this;
-    const current = await this.getTaskById(taskId, channelId);
-    if (!current) return null;
-
+    // Atomic increment. The read-modify-write pattern used before lost nudges
+    // whenever the auto-scan and a manual task:request-report landed in the
+    // same millisecond — both reads saw the same count and both writes
+    // produced count+1. Let the DB compute the new value.
     const [row] = await db
       .update(schema.tasks)
       .set({
-        autoNudgeCount: (current.autoNudgeCount ?? 0) + 1,
+        autoNudgeCount: sql`COALESCE(${schema.tasks.autoNudgeCount}, 0) + 1`,
         lastNudgedAt: nowIso(),
         updatedAt: nowIso(),
       })
