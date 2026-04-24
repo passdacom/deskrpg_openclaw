@@ -5,10 +5,23 @@ import { signJWT, isSecureCookie } from "@/lib/jwt";
 import { isAccountPasswordValid } from "@/lib/security-policy";
 import { createStarterProjectForUser } from "@/lib/builtin-projects";
 import { seedBuiltinTemplates } from "@/lib/builtin-templates";
+import { getClientIp, rateLimit } from "@/lib/rate-limit";
 import { NextRequest, NextResponse } from "next/server";
 import { count, eq, or } from "drizzle-orm";
 
 export async function POST(req: NextRequest) {
+  // Register is more expensive than login (bcrypt + seeding) and more
+  // attractive to abuse (bot-driven account creation), so the bucket is
+  // tighter: 5 attempts per 10 minutes per IP.
+  const ip = getClientIp(req);
+  const limit = rateLimit(`register:${ip}`, { limit: 5, windowMs: 10 * 60 * 1000 });
+  if (!limit.allowed) {
+    return NextResponse.json(
+      { errorCode: "rate_limited", error: "Too many registration attempts" },
+      { status: 429, headers: { "Retry-After": String(limit.retryAfterSeconds) } },
+    );
+  }
+
   // Registration gate: block when REGISTRATION_DISABLED=true (bootstrap exception: allow if no users exist)
   if (process.env.REGISTRATION_DISABLED === "true") {
     const [{ value: existingCount }] = await db.select({ value: count() }).from(users);
