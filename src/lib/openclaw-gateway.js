@@ -19,6 +19,7 @@ const MODERN_CLIENT_MODE = "cli";
 const MODERN_ROLE = "operator";
 const MODERN_SCOPES = ["operator.read", "operator.write", "operator.admin"];
 const DEVICE_IDENTITIES_DIRNAME = "openclaw-devices";
+const DEFAULT_GATEWAY_ORIGIN = "http://localhost:18789";
 
 class OpenClawGatewayError extends Error {
   constructor({
@@ -97,6 +98,30 @@ function normalizeIdentityKey(input) {
     return `${parsed.protocol}//${parsed.host}${pathname}`;
   } catch {
     return input;
+  }
+}
+
+function getGatewayOrigin(input) {
+  const normalizedInput = typeof input === "string" && !input.includes("://")
+    ? `ws://${input}`
+    : input;
+
+  try {
+    const parsed = new URL(normalizedInput);
+    const protocol = parsed.protocol === "wss:"
+      ? "https:"
+      : parsed.protocol === "ws:"
+        ? "http:"
+        : parsed.protocol === "https:"
+          ? "https:"
+          : parsed.protocol === "http:"
+            ? "http:"
+            : null;
+
+    if (!protocol) return DEFAULT_GATEWAY_ORIGIN;
+    return `${protocol}//${parsed.host}`;
+  } catch {
+    return DEFAULT_GATEWAY_ORIGIN;
   }
 }
 
@@ -430,9 +455,10 @@ class OpenClawGateway {
     else if (wsUrl.startsWith("http://")) wsUrl = "ws://" + wsUrl.slice(7);
     else if (!wsUrl.startsWith("ws://") && !wsUrl.startsWith("wss://")) wsUrl = "ws://" + wsUrl;
 
-    // Set origin to localhost — always in OpenClaw's default allowedOrigins
+    const origin = getGatewayOrigin(this._url);
+
     try {
-      this._ws = new WebSocket(wsUrl, { headers: { Origin: "http://localhost:18789" } });
+      this._ws = new WebSocket(wsUrl, { headers: { Origin: origin } });
     } catch (err) {
       console.error("[OpenClawGW] WebSocket creation failed:", err.message);
       this._scheduleReconnect();
@@ -648,6 +674,7 @@ module.exports = {
   OpenClawGatewayError,
   buildGatewayErrorPayload,
   createGatewayError,
+  getGatewayOrigin,
   getGatewayErrorStatus,
   testGatewayConnection,
 };

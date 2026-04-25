@@ -66,6 +66,7 @@ tmp/*
 !tmp/.gitkeep
 tests/
 *.test.js
+!src/lib/openclaw-gateway-origin.test.js
 *.test.ts
 *.test.tsx
 deploy/
